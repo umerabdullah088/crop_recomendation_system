@@ -1,5 +1,8 @@
 import json
-from ml_service.crop_predictor import predict_crop
+from ml_service.crop_predictor import (
+    predict_crop,
+    predict_crop_with_explanation,
+)
 from ml_service.fertilizer_predictor import predict_fertilizer
 from crop_cycle.services.crop_cycle_service import create_crop_cycle
 from django.http import JsonResponse
@@ -417,7 +420,9 @@ def predict_and_create_crop_cycle(request):
         # 1. Crop prediction
         # -------------------------
 
-        crop = predict_crop(
+        # 1. Crop prediction with SHAP explanation
+
+        crop_explanation =    predict_crop_with_explanation(
             nitrogen=data["nitrogen"],
             phosphorus=data["phosphorus"],
             potassium=data["potassium"],
@@ -427,6 +432,7 @@ def predict_and_create_crop_cycle(request):
             rainfall=data["rainfall"],
         )
 
+        crop = crop_explanation["crop"]
         # -------------------------
         # 2. Fertilizer prediction
         # -------------------------
@@ -472,6 +478,15 @@ def predict_and_create_crop_cycle(request):
                 "prediction": {
                     "crop": crop,
                     "fertilizer": fertilizer,
+                    "crop_probability": crop_explanation[
+                        "predicted_probability"
+                    ],
+                    "explanation_method": crop_explanation[
+                        "explanation_method"
+                    ],
+                    "feature_contributions": crop_explanation[
+                        "feature_contributions"
+                    ],
                 },
                 "crop_cycle": {
                     "id": crop_cycle.id,

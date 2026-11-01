@@ -44,3 +44,21 @@ static/graphs/
 # Temporary files
 *.tmp
 *.temp
+
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+venv/
+.venv/
+
+# Django
+db.sqlite3
+
+# ML models
+*.pkl
+
+# Environment variables
+.env
