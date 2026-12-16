@@ -10,6 +10,8 @@ def create_crop_cycle(
     planting_date,
     expected_harvest_date=None,
     recommended_fertilizer=None,
+    farmer=None,
+    field=None,
 ):
     """
     Create a CropCycle and automatically generate
@@ -24,6 +26,8 @@ def create_crop_cycle(
         crop=crop,
         planting_date=planting_date,
         expected_harvest_date=expected_harvest_date,
+        farmer=farmer,
+        field=field,
     )
 
     applications = generate_fertilizer_applications(

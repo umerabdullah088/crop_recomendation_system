@@ -45,6 +45,12 @@ static/graphs/
 *.tmp
 *.temp
 
+# Local/generated application output
+/output/
+/tmp/
+/frontend/dist/
+/backend/staticfiles/
+
 
 # Python
 __pycache__/
@@ -58,7 +64,8 @@ venv/
 db.sqlite3
 
 # ML models
-*.pkl
-
+# Keep required trained models in Git
+ml/disease/hf-cache/
 # Environment variables
 .env
+*.log

@@ -1,0 +1,10 @@
+Django>=6.0,<7.0
+Pillow>=10.0
+certifi>=2025.0
+pypdf>=7.0
+torch>=2.7
+transformers>=4.50
+dj-database-url>=2.3
+gunicorn>=23.0
+psycopg[binary]>=3.2
+whitenoise>=6.8
