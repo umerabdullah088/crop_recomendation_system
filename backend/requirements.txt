@@ -5,7 +5,9 @@ pypdf>=7.0
 joblib>=1.4
 numpy>=2.0
 pandas>=2.2
-scikit-learn>=1.5
+# Both shipped prediction models were serialized with scikit-learn 1.9.1.
+# Pin it so Render can safely unpickle their decision-tree internals.
+scikit-learn==1.9.1
 shap>=0.46
 torch>=2.7
 transformers>=4.50
