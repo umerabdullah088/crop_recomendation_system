@@ -4,7 +4,6 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-import shap
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -31,9 +30,16 @@ FEATURE_LABELS = {
 }
 
 crop_model = joblib.load(MODEL_PATH)
+crop_explainer = None
 
-# Create the explainer once, not for every prediction.
-crop_explainer = shap.TreeExplainer(crop_model)
+
+def _crop_explainer_instance():
+    """Load SHAP only for Explainable AI, rather than every API request."""
+    global crop_explainer
+    if crop_explainer is None:
+        import shap
+        crop_explainer = shap.TreeExplainer(crop_model)
+    return crop_explainer
 
 
 def _build_input(
@@ -110,7 +116,7 @@ def predict_crop_with_explanation(
     predicted_probability = float(probabilities[class_index])
 
     # 3. Calculate SHAP contributions.
-    explanation = crop_explainer(input_data)
+    explanation = _crop_explainer_instance()(input_data)
     values = np.asarray(explanation.values)
 
     # Multiclass output is generally:

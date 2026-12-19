@@ -15,7 +15,6 @@ from ml_service.crop_predictor import (
     predict_crop_with_explanation,
 )
 from ml_service.fertilizer_predictor import predict_fertilizer
-from ml_service.disease_predictor import diagnose_leaf
 from crop_cycle.services.crop_cycle_service import create_crop_cycle
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -1175,6 +1174,11 @@ def diagnose_leaf_disease_view(request):
         return JsonResponse({"error": "Please upload up to 5 leaf photos at one time."}, status=400)
     declared_crop = request.POST.get("crop", "other").strip().lower()
     try:
+        # PyTorch is large enough to exceed a free hosted instance if it is
+        # imported during normal sign-in, marketplace, or crop requests.
+        # Import it only when a farmer actively starts a leaf check.
+        from ml_service.disease_predictor import diagnose_leaf
+
         checks = [
             {"filename": image.name, **diagnose_leaf(image, declared_crop)}
             for image in images
