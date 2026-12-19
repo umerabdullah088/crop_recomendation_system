@@ -22,6 +22,8 @@ const iconPaths = {
   user: <><circle cx="12" cy="8" r="4" /><path d="M4 21c.8-4 3.4-6 8-6s7.2 2 8 6" /></>,
   package: <><path d="m4 7 8-4 8 4v10l-8 4-8-4Z" /><path d="m4 7 8 4 8-4M12 11v10" /></>,
   plus: <><path d="M12 5v14M5 12h14" /></>,
+  edit: <><path d="m14.5 5.5 4 4" /><path d="M4 20h4l11-11a2.8 2.8 0 0 0-4-4L4 16v4Z" /></>,
+  trash: <><path d="M4 7h16M10 11v5M14 11v5M6 7l1 14h10l1-14M9 7V4h6v3" /></>,
   phone: <path d="M6.6 2.8 9.1 2c.8-.3 1.6.1 1.9.9l1.1 3c.3.7 0 1.5-.6 1.9l-1.5.9a13.1 13.1 0 0 0 5.3 5.3l.9-1.5c.4-.6 1.2-.9 1.9-.6l3 1.1c.8.3 1.2 1.1.9 1.9l-.8 2.5c-.3.9-1.2 1.5-2.1 1.4C9.6 18.3 5.7 14.4 5.2 6.9c-.1-.9.5-1.8 1.4-2.1Z" />,
   mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></>,
   camera: <><path d="M4 8h3l1.4-2h7.2L17 8h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z" /><circle cx="12" cy="14" r="3.5" /></>,
@@ -780,12 +782,13 @@ function Marketplace({ account }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [formOpen, setFormOpen] = useState(false)
+  const [editingListing, setEditingListing] = useState(null)
   const [quantities, setQuantities] = useState({})
   const [form, setForm] = useState({ title: '', crop: '', quantity: '', unit: 'kg', price_per_unit: '', location: '', image_url: '', contact_phone: '', description: '' })
 
   const mine = account.role === 'farmer'
-  const loadListings = useCallback(async () => {
-    setLoading(true)
+  const loadListings = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true)
     try {
       const response = await fetch(`/api/marketplace/listings/${mine ? '?mine=1' : ''}`)
       const data = await response.json()
@@ -795,19 +798,46 @@ function Marketplace({ account }) {
   }, [mine])
   useEffect(() => {
     const loadTimer = window.setTimeout(() => { loadListings() }, 0)
-    return () => window.clearTimeout(loadTimer)
+    const refreshTimer = window.setInterval(() => loadListings(true), 20000)
+    const refreshOnFocus = () => loadListings(true)
+    window.addEventListener('focus', refreshOnFocus)
+    return () => { window.clearTimeout(loadTimer); window.clearInterval(refreshTimer); window.removeEventListener('focus', refreshOnFocus) }
   }, [loadListings])
 
-  async function createListing(event) {
+  function blankListingForm() {
+    return { title: '', crop: '', quantity: '', unit: 'kg', price_per_unit: '', location: '', image_url: '', contact_phone: '', description: '' }
+  }
+  function openCreateForm() {
+    setError(''); setNotice(''); setEditingListing(null); setForm(blankListingForm()); setFormOpen(true)
+  }
+  function openEditForm(listing) {
+    setError(''); setNotice(''); setEditingListing(listing)
+    setForm({ title: listing.title, crop: listing.crop, quantity: String(listing.quantity), unit: listing.unit, price_per_unit: String(listing.price_per_unit), location: listing.location || '', image_url: listing.image_url || '', contact_phone: listing.farmer_contact?.phone || '', description: listing.description || '' })
+    setFormOpen(true)
+  }
+  async function saveListing(event) {
     event.preventDefault(); setError(''); setNotice('')
     try {
-      const response = await fetch('/api/marketplace/listings/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) })
+      const url = editingListing ? `/api/marketplace/listings/${editingListing.id}/` : '/api/marketplace/listings/'
+      const response = await fetch(url, { method: editingListing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) })
       const data = await response.json()
-      if (!response.ok) throw new Error(data.error || 'Could not publish the listing.')
-      setForm({ title: '', crop: '', quantity: '', unit: 'kg', price_per_unit: '', location: '', image_url: '', contact_phone: '', description: '' })
-      setNotice('Your listing is now live in the marketplace.')
+      if (!response.ok) throw new Error(data.error || 'Could not save the listing.')
+      setForm(blankListingForm())
+      setNotice(editingListing ? 'Product listing updated.' : 'Your listing is now live in the marketplace.')
+      setEditingListing(null)
       setFormOpen(false)
       loadListings()
+    } catch (err) { setError(err.message) }
+  }
+  async function deleteListing(listing) {
+    if (!window.confirm(`Remove ${listing.title} from the marketplace?`)) return
+    setError(''); setNotice('')
+    try {
+      const response = await fetch(`/api/marketplace/listings/${listing.id}/`, { method: 'DELETE' })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Could not remove the listing.')
+      setListings((current) => current.filter((item) => item.id !== listing.id))
+      setNotice(data.message || 'Product removed from the marketplace.')
     } catch (err) { setError(err.message) }
   }
   async function purchase(listing) {
@@ -823,13 +853,13 @@ function Marketplace({ account }) {
   }
 
   return <div className="page-stack market-page">
-    <section className="market-toolbar"><h2>{mine ? 'Your products' : 'Farm products'}</h2><div>{mine && <button className="buyer-market-button" onClick={() => { setError(''); setNotice(''); setFormOpen(true) }}><Icon name="plus" size={18} /> Add product</button>}<button className="secondary-button" onClick={loadListings}><Icon name="refresh" size={16} /> Refresh</button></div></section>
+    <section className="market-toolbar"><h2>{mine ? 'Your products' : 'Farm products'}</h2><div>{mine && <button className="buyer-market-button" onClick={openCreateForm}><Icon name="plus" size={18} /> Add product</button>}<button className="secondary-button" onClick={() => loadListings()}><Icon name="refresh" size={16} /> Refresh</button></div></section>
     {mine && formOpen && <div className="market-modal-backdrop" role="presentation" onMouseDown={() => setFormOpen(false)}><section className="market-modal" role="dialog" aria-modal="true" aria-labelledby="add-product-title" onMouseDown={(event) => event.stopPropagation()}>
-      <div className="market-modal-heading"><div><h2 id="add-product-title">Add product</h2></div><button type="button" className="market-modal-close" aria-label="Close add product form" onClick={() => setFormOpen(false)}><Icon name="close" size={20} /></button></div>
-      <form onSubmit={createListing} className="market-form">
+      <div className="market-modal-heading"><div><h2 id="add-product-title">{editingListing ? 'Edit product' : 'Add product'}</h2></div><button type="button" className="market-modal-close" aria-label="Close product form" onClick={() => setFormOpen(false)}><Icon name="close" size={20} /></button></div>
+      <form onSubmit={saveListing} className="market-form">
         <label>Listing title<input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Premium basmati rice" /></label>
         <label>Crop / product<input required value={form.crop} onChange={(e) => setForm({ ...form, crop: e.target.value })} placeholder="Rice" /></label>
-        <label>Available quantity<input required type="number" min="0.01" step="0.01" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} placeholder="500" /></label>
+        <label>Available quantity<input required type="number" min={editingListing ? '0' : '0.01'} step="0.01" value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} placeholder="500" /></label>
         <label>Unit<select value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })}><option>kg</option><option>quintal</option><option>tonne</option><option>crate</option></select></label>
         <label>Price per unit (₹)<input required type="number" min="0.01" step="0.01" value={form.price_per_unit} onChange={(e) => setForm({ ...form, price_per_unit: e.target.value })} placeholder="42" /></label>
         <label>Location<input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="City or district" /></label>
@@ -837,7 +867,7 @@ function Marketplace({ account }) {
         <label className="market-image-link">Google Drive image link<input type="url" value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} placeholder="https://drive.google.com/file/d/.../view" /><small>Set sharing to “Anyone with the link” so buyers can see the image.</small></label>
         <label className="market-description">Description<textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Share quality, harvest date, or packing details." /></label>
         {error && <div className="error-message">{error}</div>}
-        <button className="primary-button"><Icon name="plus" size={17} /> Publish listing</button>
+        <button className="primary-button">{editingListing ? <Icon name="edit" size={17} /> : <Icon name="plus" size={17} />}{editingListing ? ' Save changes' : ' Publish listing'}</button>
       </form>
     </section></div>}
     <section className="market-listing-section">
@@ -846,7 +876,7 @@ function Marketplace({ account }) {
         <div className="listing-card-top">{imageFromDriveLink(listing.image_url) ? <img src={imageFromDriveLink(listing.image_url)} alt={listing.title} /> : <span className="listing-icon"><Icon name="leaf" size={23} /></span>}<span className={`listing-status ${listing.status.toLowerCase()}`}>{listing.status.replace('_', ' ')}</span></div>
         <p className="listing-crop">{listing.crop}</p><h3>{listing.title}</h3><p className="listing-location"><Icon name="location" size={14} /> {listing.location || 'Location shared after order'}</p>{listing.description && <p className="listing-description">{listing.description}</p>}
         <div className="listing-data"><div><span>Available</span><strong>{listing.quantity} {listing.unit}</strong></div><div><span>Price</span><strong>₹{listing.price_per_unit}<small> / {listing.unit}</small></strong></div></div>
-        {mine ? <p className="listing-note">Visible to marketplace buyers</p> : <><div className="seller-contact"><div><span>Sold by</span><strong><Icon name="user" size={14} /> {listing.farmer}</strong></div><div className="seller-contact-actions"><a href={`mailto:${listing.farmer_contact?.email}`} aria-label={`Email ${listing.farmer}`}><Icon name="mail" size={15} /> Email</a>{listing.farmer_contact?.phone && <a href={`tel:${listing.farmer_contact.phone}`} aria-label={`Call ${listing.farmer}`}><Icon name="phone" size={15} /> {listing.farmer_contact.phone}</a>}</div></div><div className="buy-controls"><input aria-label={`Quantity for ${listing.title}`} type="number" min="0.01" max={listing.quantity} step="0.01" value={quantities[listing.id] || 1} onChange={(e) => setQuantities({ ...quantities, [listing.id]: e.target.value })} /><button className="primary-button" onClick={() => purchase(listing)}>Buy now <Icon name="arrow" size={16} /></button></div></>}</article>)}</div>}
+        {mine ? <div className="listing-owner-actions"><p className="listing-note">Visible to marketplace buyers</p><div><button className="listing-action-button" onClick={() => openEditForm(listing)}><Icon name="edit" size={15} /> Edit</button><button className="listing-action-button danger" onClick={() => deleteListing(listing)}><Icon name="trash" size={15} /> Delete</button></div></div> : <><div className="seller-contact"><div><span>Sold by</span><strong><Icon name="user" size={14} /> {listing.farmer}</strong></div><div className="seller-contact-actions"><a href={`mailto:${listing.farmer_contact?.email}`} aria-label={`Email ${listing.farmer}`}><Icon name="mail" size={15} /> Email</a>{listing.farmer_contact?.phone && <a href={`tel:${listing.farmer_contact.phone}`} aria-label={`Call ${listing.farmer}`}><Icon name="phone" size={15} /> {listing.farmer_contact.phone}</a>}</div></div><div className="buy-controls"><input aria-label={`Quantity for ${listing.title}`} type="number" min="0.01" max={listing.quantity} step="0.01" value={quantities[listing.id] || 1} onChange={(e) => setQuantities({ ...quantities, [listing.id]: e.target.value })} /><button className="primary-button" onClick={() => purchase(listing)}>Buy now <Icon name="arrow" size={16} /></button></div></>}</article>)}</div>}
     </section>
   </div>
 }

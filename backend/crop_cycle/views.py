@@ -949,7 +949,7 @@ def marketplace_listings_view(request):
             profile, error = _request_profile(request, "FARMER")
             if error:
                 return error
-            listings = listings.filter(farmer=profile)
+            listings = listings.filter(farmer=profile).exclude(status="ARCHIVED")
         else:
             listings = listings.filter(status="ACTIVE")
         return JsonResponse({"listings": [_listing_data(listing) for listing in listings]})
@@ -981,6 +981,59 @@ def marketplace_listings_view(request):
             description=str(data.get("description", "")).strip(),
         )
         return JsonResponse({"listing": _listing_data(listing)}, status=201)
+    except (json.JSONDecodeError, InvalidOperation):
+        return JsonResponse({"error": "Enter valid listing details."}, status=400)
+
+
+@csrf_exempt
+def marketplace_listing_detail_view(request, listing_id):
+    """Let a farmer maintain only their own marketplace listing."""
+    profile, error = _request_profile(request, "FARMER")
+    if error:
+        return error
+    try:
+        listing = MarketListing.objects.get(id=listing_id, farmer=profile)
+    except MarketListing.DoesNotExist:
+        return JsonResponse({"error": "This product listing was not found."}, status=404)
+
+    if request.method == "DELETE":
+        # Orders keep a protected reference to the listing.  Archive in that
+        # case so it disappears for farmers and buyers without losing history.
+        if listing.orders.exists():
+            listing.status = "ARCHIVED"
+            listing.save(update_fields=["status", "updated_at"])
+        else:
+            listing.delete()
+        return JsonResponse({"message": "Product removed from the marketplace."})
+
+    if request.method != "PATCH":
+        return JsonResponse({"error": "Only PATCH and DELETE methods are allowed."}, status=405)
+
+    try:
+        data = json.loads(request.body)
+        title = str(data.get("title", "")).strip()
+        crop = str(data.get("crop", "")).strip()
+        contact_phone = str(data.get("contact_phone", "")).strip()
+        quantity = Decimal(str(data.get("quantity", "")))
+        price = Decimal(str(data.get("price_per_unit", "")))
+        if not title or not crop or not contact_phone:
+            return JsonResponse({"error": "Title, crop, and buyer contact phone are required."}, status=400)
+        if quantity < 0 or price <= 0:
+            return JsonResponse({"error": "Quantity cannot be negative and price must be greater than zero."}, status=400)
+
+        listing.title = title
+        listing.crop = crop
+        listing.quantity = quantity
+        listing.unit = str(data.get("unit", "kg")).strip() or "kg"
+        listing.price_per_unit = price
+        listing.location = str(data.get("location", "")).strip()
+        listing.image_url = str(data.get("image_url", "")).strip()
+        listing.contact_phone = contact_phone
+        listing.description = str(data.get("description", "")).strip()
+        # A zero quantity is hidden from buyers; adding stock makes it live again.
+        listing.status = "ACTIVE" if quantity > 0 else "SOLD_OUT"
+        listing.save()
+        return JsonResponse({"message": "Product updated.", "listing": _listing_data(listing)})
     except (json.JSONDecodeError, InvalidOperation):
         return JsonResponse({"error": "Enter valid listing details."}, status=400)
 
