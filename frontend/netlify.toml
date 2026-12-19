@@ -1,0 +1,17 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# Keep the frontend calling /api, while Netlify transparently forwards those
+# requests to the Django service on Render.
+[[redirects]]
+  from = "/api/*"
+  to = "https://agrisense-ai-api.onrender.com/api/:splat"
+  status = 200
+  force = true
+
+# Vite serves one HTML document; this makes browser refreshes work on routes.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
